@@ -1,5 +1,5 @@
-//! Module API, declarative view tree, `manifest!`/`modules!` macros, and `[plugin]` config
-//! for OuroCore (`ouro-plugin`, CORE-008 Slice 1).
+//! Module API, declarative view tree, `manifest!`/`modules!` macros, `[plugin]` config,
+//! and built-in [`Host`] runtime for OuroCore (`ouro-plugin`, CORE-008).
 //!
 //! Built-in modules implement [`Module`] and register via [`manifest!`] + [`modules!`] with
 //! compile-time duplicate-id and duplicate-alias validation. Modules never draw directly: they
@@ -14,6 +14,7 @@ compile_error!("ouro-plugin supports Linux only (owner rule Q6)");
 
 mod config;
 mod error;
+mod host;
 mod macros;
 mod manifest;
 mod module;
@@ -24,6 +25,10 @@ pub use macros::__private;
 
 pub use config::{PluginConfig, SandboxPolicy};
 pub use error::{ModuleError, PluginError, Reason, Status, ViewErrorKind};
+pub use host::{
+    Host, HostMetricsSnapshot, HostUpdate, LifecycleAction, LifecycleEvent, LifecycleMachine,
+    RestartPolicy, UpdateStream, Updates,
+};
 pub use manifest::{
     API, ApiVersion, Capability, LimitsSpec, MAX_MODULE_ID_LEN, Manifest, ModuleId, Placement,
     SandboxSpec, SettingSchema, SettingType, Source, Transport,
