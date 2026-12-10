@@ -190,6 +190,26 @@ pub enum PluginError {
         /// Creation-site trace.
         trace: Trace,
     },
+    /// Requested capability or path failed API 1.0 capability validation.
+    #[error("module `{module}` capability refused: {detail}")]
+    InvalidCapability {
+        /// Module identifier.
+        module: ModuleId,
+        /// Human-readable refusal detail (never contains secrets).
+        detail: String,
+        /// Creation-site trace.
+        trace: Trace,
+    },
+    /// External module settings failed validation against the manifest `[settings.*]` schema.
+    #[error("module `{module}` settings invalid: {detail}")]
+    InvalidSettings {
+        /// Module identifier.
+        module: ModuleId,
+        /// Human-readable schema error summary (never contains user values).
+        detail: String,
+        /// Creation-site trace.
+        trace: Trace,
+    },
     /// Module API version is incompatible with the host.
     #[error("module `{module}` requires API {required}, host supports {host}")]
     ApiMismatch {

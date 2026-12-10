@@ -1,7 +1,8 @@
-//! Built-in [`Host`] runtime, pure lifecycle state machine, update stream, and counters
-//! (CORE-008 Slice 2).
+//! Built-in and external [`Host`] runtime, pure lifecycle state machine, update stream,
+//! discovery integration, and counters (CORE-008 Slices 2 & 4).
 
 mod counters;
+mod external;
 mod queue;
 mod runner;
 mod state;
@@ -30,6 +31,7 @@ pub use state::{LifecycleAction, LifecycleEvent, LifecycleMachine, RestartPolicy
 pub use updates::{HostUpdate, UpdateStream, Updates};
 
 use counters::HostCounters;
+use external::ExternalSlot;
 use queue::{OwnedAction, QueueMsg};
 use runner::{ModuleSlot, QueueState, RunnerEnv, SharedSlot};
 use updates::UpdatePublisher;
@@ -82,14 +84,15 @@ fn open_default_store() -> Result<Arc<Store>, PluginError> {
     Ok(Arc::new(store))
 }
 
-struct RegisteredModule {
-    entry: &'static Entry,
+pub(crate) struct RegisteredModule {
+    pub(crate) entry: &'static Entry,
     shared: Arc<SharedSlot>,
     queue: Arc<Serial<QueueMsg>>,
 }
 
-/// Built-in module host managing per-module bounded `Exec::serial` queues, crash isolation,
-/// restart backoff, `--section` alias resolution, and view-tree update publication (CORE-008).
+/// Built-in and external module host managing per-module bounded `Exec::serial` queues, crash
+/// isolation, restart backoff, `--section` alias resolution, external `module.toml` discovery,
+/// capability grants, and view-tree update publication (CORE-008).
 ///
 /// ```
 /// use ouro_ipc::{Bus, BusKind, IpcConfig};
@@ -114,8 +117,12 @@ struct RegisteredModule {
 /// let _ = rt.shutdown();
 /// ```
 pub struct Host {
-    modules: BTreeMap<ModuleId, RegisteredModule>,
-    aliases: HashMap<String, ModuleId>,
+    pub(crate) modules: BTreeMap<ModuleId, RegisteredModule>,
+    pub(crate) external: BTreeMap<ModuleId, ExternalSlot>,
+    pub(crate) aliases: HashMap<String, ModuleId>,
+    pub(crate) cfg: PluginConfig,
+    pub(crate) exec: Exec,
+    pub(crate) writable_store: Option<Store>,
     updates: Updates,
     publisher: UpdatePublisher,
     counters: Arc<HostCounters>,
@@ -124,7 +131,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// Construct a new built-in [`Host`] with a default in-memory configuration [`Store`].
+    /// Construct a new [`Host`] with a default in-memory configuration [`Store`].
     pub fn new(
         ex: &Exec,
         bus: &Bus,
@@ -135,7 +142,7 @@ impl Host {
         Self::with_store(ex, bus, store, cfg, builtins)
     }
 
-    /// Construct a new built-in [`Host`] sharing an already-opened [`Store`].
+    /// Construct a new [`Host`] sharing an already-opened [`Store`].
     pub fn with_store(
         ex: &Exec,
         bus: &Bus,
@@ -282,7 +289,11 @@ impl Host {
 
         Ok(Self {
             modules,
+            external: BTreeMap::new(),
             aliases,
+            cfg: cfg.clone(),
+            exec: ex.clone(),
+            writable_store: None,
             updates,
             publisher,
             counters,
@@ -291,12 +302,17 @@ impl Host {
         })
     }
 
-    /// Enable or disable a registered built-in module.
+    /// Enable or disable a registered built-in or discovered external module.
     pub fn set_enabled(&mut self, id: &ModuleId, on: bool) -> Result<(), PluginError> {
-        let reg = self.modules.get(id).ok_or_else(|| PluginError::NotFound {
-            module: id.clone(),
-            trace: Trace::capture(),
-        })?;
+        let Some(reg) = self.modules.get(id) else {
+            if self.external.contains_key(id) {
+                return self.set_external_enabled(id, on);
+            }
+            return Err(PluginError::NotFound {
+                module: id.clone(),
+                trace: Trace::capture(),
+            });
+        };
 
         if on && !reg.entry.manifest.api.is_compatible_with(API) {
             return Err(PluginError::ApiMismatch {
@@ -458,17 +474,25 @@ impl Host {
         &self.updates
     }
 
-    /// Snapshot the current [`Status`] of every registered module.
+    /// Snapshot the current [`Status`] of every registered built-in and external module.
     pub fn status(&self) -> impl Iterator<Item = (ModuleId, Status)> + '_ {
         self.modules
             .iter()
             .map(|(id, reg)| (id.clone(), reg.shared.status_snapshot()))
+            .chain(
+                self.external
+                    .iter()
+                    .map(|(id, slot)| (id.clone(), slot.status.clone())),
+            )
     }
 
-    /// Look up the current [`Status`] of a single registered module.
+    /// Look up the current [`Status`] of a single registered built-in or external module.
     #[must_use]
     pub fn status_of(&self, id: &ModuleId) -> Option<Status> {
-        self.modules.get(id).map(|reg| reg.shared.status_snapshot())
+        if let Some(reg) = self.modules.get(id) {
+            return Some(reg.shared.status_snapshot());
+        }
+        self.external.get(id).map(|slot| slot.status.clone())
     }
 
     /// Resolve a canonical module id or legacy `--section` alias to its [`ModuleId`].
@@ -499,6 +523,7 @@ impl Host {
             }
         }
         self.modules.clear();
+        self.external.clear();
         self.publisher.close();
     }
 }
