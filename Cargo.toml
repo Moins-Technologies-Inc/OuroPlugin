@@ -1,0 +1,49 @@
+[package]
+name = "ouro-plugin"
+version = "0.1.0"
+description = "Module API, declarative view tree, manifest/modules macros, and [plugin] config for OuroCore (CORE-008)"
+edition = "2024"
+rust-version = "1.100"
+license = "LicenseRef-FCL-1.0"
+publish = false
+
+[lib]
+name = "ouro_plugin"
+path = "src/lib.rs"
+
+[features]
+default = []
+# Placeholder for the iced/ouro-ui view-tree renderer (Moins-Technologies-Inc/OuroPlugin#6).
+ui = []
+# Enable JSON Schema generation for `[plugin]` config.
+schema = ["ouro-config/schema", "ouro-ipc/schema"]
+# Forward span-trace capture to `ouro-runtime`.
+error-trace = ["ouro-runtime/error-trace"]
+
+[dependencies]
+ouro-config = { git = "https://github.com/Moins-Technologies-Inc/OuroConfig.git", rev = "9034dc7fe195c87cf2a26de4f7173dbb79c359de", default-features = false, features = ["store"] }
+ouro-runtime = { git = "https://github.com/Moins-Technologies-Inc/OuroRuntime.git", rev = "1dad88dffc67f007eb4f8d46f62a494fa4613270", default-features = false }
+ouro-ipc = { git = "https://github.com/Moins-Technologies-Inc/OuroIPC.git", rev = "4b9297524e138f425fe23df0d4e8077f944a7af8", default-features = false }
+serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+ouro-test = { git = "https://github.com/Moins-Technologies-Inc/OuroTest.git", rev = "b927c950be27f0895e2e64f2bcf2ee37b5996a7d", default-features = false, features = ["discipline"] }
+tempfile = "3.27.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+indexing_slicing = "deny"
+
+[lints.cargo]
+unused_dependencies = "deny"

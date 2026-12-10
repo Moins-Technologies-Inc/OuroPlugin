@@ -1,0 +1,6 @@
+# Expected-outcome error variants exempted from carrying `ouro_runtime::error::Trace`
+# (CORE-008, CORE-011).
+outcomes = [
+    "PluginError::Busy",
+    "PluginError::Disabled",
+]
