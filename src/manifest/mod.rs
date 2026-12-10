@@ -1,5 +1,8 @@
-//! Module identity, API versioning, capabilities, placements, source, and manifests
-//! (CORE-008 Slice 1).
+//! Module identity, API versioning, capabilities, placements, source, external `module.toml`
+//! parsing, and discovery (CORE-008 Slices 1 & 4).
+
+mod discover;
+mod parse;
 
 use std::borrow::Cow;
 use std::fmt;
@@ -7,7 +10,14 @@ use std::path::PathBuf;
 
 use ouro_runtime::error::Trace;
 
+use crate::caps::NET_GRANT_WARNING;
 use crate::error::PluginError;
+
+pub use discover::{DiscoveryReport, DuplicateEntry, ManifestWatcher, discover_manifests};
+pub use parse::{
+    ExecRejection, ManifestIssue, ManifestIssueKind, ManifestWarning, ParsedManifest,
+    parse_manifest_file, validate_exec_path,
+};
 
 /// Maximum byte length of a [`ModuleId`] (`[a-z0-9-]{1,32}`).
 pub const MAX_MODULE_ID_LEN: usize = 32;
@@ -252,6 +262,32 @@ impl Capability {
     pub const fn is_grantable(&self) -> bool {
         !matches!(self, Self::UiSecretInput)
     }
+
+    /// Return the plain-English description displayed in grant dialogs and `ouro module grant`.
+    ///
+    /// ```
+    /// use ouro_plugin::{Capability, NET_GRANT_WARNING};
+    ///
+    /// assert_eq!(Capability::Net.grant_description(), NET_GRANT_WARNING);
+    /// ```
+    #[must_use]
+    pub fn grant_description(&self) -> Cow<'static, str> {
+        match self {
+            Self::HostOpenPage => Cow::Borrowed("open a host settings page"),
+            Self::HostNotice => Cow::Borrowed("show notifications in the host"),
+            Self::HostAttention => Cow::Borrowed("request attention badge in the host"),
+            Self::HostPrivilegedRequest => {
+                Cow::Borrowed("ask the host to start a confirmed privileged action")
+            }
+            Self::UiQuickTile => Cow::Borrowed("render a quick-control tile"),
+            Self::UiPage => Cow::Borrowed("render a settings page"),
+            Self::UiSecretInput => Cow::Borrowed("not supported in API 1.0"),
+            Self::Net => Cow::Borrowed(NET_GRANT_WARNING),
+            Self::FsData => Cow::Borrowed("read and write its own private data folder"),
+            Self::FsRo(path) => Cow::Owned(format!("read-only access to {path}")),
+            Self::DbusTalk(name) => Cow::Owned(format!("filtered session bus access to {name}")),
+        }
+    }
 }
 
 impl fmt::Display for Capability {
@@ -350,16 +386,92 @@ pub enum SettingType {
     Str,
 }
 
+/// Typed value for a declared external module setting default, bound, or validated value.
+///
+/// ```
+/// use ouro_plugin::SettingValue;
+///
+/// assert_eq!(SettingValue::Int(30), SettingValue::Int(30));
+/// assert!(SettingValue::float(f64::NAN).is_none());
+/// ```
+#[derive(Debug, Clone)]
+pub enum SettingValue {
+    /// Boolean setting value.
+    Bool(bool),
+    /// Signed 64-bit integer setting value.
+    Int(i64),
+    /// Finite 64-bit floating-point setting value.
+    Float(f64),
+    /// UTF-8 string setting value.
+    Str(String),
+}
+
+impl SettingValue {
+    /// Construct a [`SettingValue::Float`] if `value` is finite (`-0.0` normalized to `0.0`).
+    #[must_use]
+    pub fn float(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        let normalized = if value == 0.0 { 0.0 } else { value };
+        Some(Self::Float(normalized))
+    }
+
+    /// Return the [`SettingType`] corresponding to this value.
+    #[must_use]
+    pub const fn ty(&self) -> SettingType {
+        match self {
+            Self::Bool(_) => SettingType::Bool,
+            Self::Int(_) => SettingType::Int,
+            Self::Float(_) => SettingType::Float,
+            Self::Str(_) => SettingType::Str,
+        }
+    }
+
+    pub(crate) fn is_less_than(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => a < b,
+            (Self::Float(a), Self::Float(b)) => a < b,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn is_greater_than(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => a > b,
+            (Self::Float(a), Self::Float(b)) => a > b,
+            _ => false,
+        }
+    }
+}
+
+impl PartialEq for SettingValue {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
+            (Self::Str(a), Self::Str(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for SettingValue {}
+
 /// Metadata for a single typed setting declared in an external `module.toml`.
 ///
 /// ```
 /// use std::borrow::Cow;
-/// use ouro_plugin::{SettingSchema, SettingType};
+/// use ouro_plugin::{SettingSchema, SettingType, SettingValue};
 ///
 /// let s = SettingSchema {
 ///     key: Cow::Borrowed("refresh_s"),
 ///     ty: SettingType::Int,
 ///     doc: Cow::Borrowed("Seconds between refreshes"),
+///     default: Some(SettingValue::Int(30)),
+///     min: Some(SettingValue::Int(5)),
+///     max: Some(SettingValue::Int(3600)),
 /// };
 /// assert_eq!(s.key, "refresh_s");
 /// ```
@@ -371,6 +483,12 @@ pub struct SettingSchema {
     pub ty: SettingType,
     /// Human-readable description.
     pub doc: Cow<'static, str>,
+    /// Optional default value.
+    pub default: Option<SettingValue>,
+    /// Optional inclusive minimum bound (for `Int`/`Float`).
+    pub min: Option<SettingValue>,
+    /// Optional inclusive maximum bound (for `Int`/`Float`).
+    pub max: Option<SettingValue>,
 }
 
 /// Where a module comes from: compiled-in built-in or external process.
@@ -396,7 +514,7 @@ pub enum Source {
         bus_name: Option<String>,
         /// Sandbox specification.
         sandbox: SandboxSpec,
-        /// Requested resource limits.
+        /// Requested resource limits (clamped to `<= 4x` defaults).
         limits: LimitsSpec,
         /// Declared external settings schema.
         settings: Vec<SettingSchema>,
