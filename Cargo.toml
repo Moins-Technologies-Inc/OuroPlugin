@@ -21,14 +21,18 @@ schema = ["ouro-config/schema", "ouro-ipc/schema"]
 error-trace = ["ouro-runtime/error-trace"]
 
 [dependencies]
+futures-core = { version = "0.3.34", default-features = false }
 ouro-config = { git = "https://github.com/Moins-Technologies-Inc/OuroConfig.git", rev = "9034dc7fe195c87cf2a26de4f7173dbb79c359de", default-features = false, features = ["store"] }
 ouro-runtime = { git = "https://github.com/Moins-Technologies-Inc/OuroRuntime.git", rev = "1dad88dffc67f007eb4f8d46f62a494fa4613270", default-features = false }
 ouro-ipc = { git = "https://github.com/Moins-Technologies-Inc/OuroIPC.git", rev = "4b9297524e138f425fe23df0d4e8077f944a7af8", default-features = false }
 serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
 thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-ouro-test = { git = "https://github.com/Moins-Technologies-Inc/OuroTest.git", rev = "b927c950be27f0895e2e64f2bcf2ee37b5996a7d", default-features = false, features = ["discipline"] }
+ouro-test = { git = "https://github.com/Moins-Technologies-Inc/OuroTest.git", rev = "b927c950be27f0895e2e64f2bcf2ee37b5996a7d", default-features = false, features = ["discipline", "dbus", "idle", "log", "runtime"] }
+proptest = { version = "1.11.0", default-features = false, features = ["std"] }
 tempfile = "3.27.0"
 
 [lints.rust]

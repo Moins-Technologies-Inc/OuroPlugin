@@ -336,6 +336,23 @@ pub struct ViewTree {
 }
 
 impl ViewTree {
+    /// Construct an empty [`ViewTree`] containing zero nodes.
+    ///
+    /// ```
+    /// use ouro_plugin::ViewTree;
+    ///
+    /// let tree = ViewTree::empty();
+    /// assert!(tree.nodes().is_empty());
+    /// assert_eq!(tree.encoded_bytes(), 4);
+    /// ```
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            nodes: Vec::new(),
+            encoded_bytes: 4,
+        }
+    }
+
     /// Validate a decoded node list (parents-first, unique ids, caps, A7 secret rule) into a
     /// [`ViewTree`].
     ///
