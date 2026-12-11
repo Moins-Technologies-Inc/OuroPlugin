@@ -1,6 +1,7 @@
 //! Module API, declarative view tree, `manifest!`/`modules!` macros, `[plugin]` config,
 //! built-in [`Host`] runtime, external `module.toml` discovery, capability validator,
-//! grant store, and clap-free [`cli`] for OuroCore (`ouro-plugin`, CORE-008).
+//! grant store, clap-free [`cli`], and bubblewrap/`xdg-dbus-proxy`/`systemd-run` [`sandbox`]
+//! launcher for OuroCore (`ouro-plugin`, CORE-008).
 //!
 //! Built-in modules implement [`Module`] and register via [`manifest!`] + [`modules!`] with
 //! compile-time duplicate-id and duplicate-alias validation. Modules never draw directly: they
@@ -22,6 +23,7 @@ mod host;
 mod macros;
 mod manifest;
 mod module;
+pub mod sandbox;
 mod view;
 
 #[doc(hidden)]
